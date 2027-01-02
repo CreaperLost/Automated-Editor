@@ -402,7 +402,13 @@ pub fn compare(script: &str, heard: &[Heard]) -> Report {
             });
             continue;
         };
-        let near = |a: &Take, b: &Take| b.from - a.to - 1 <= RETAKE_GAP;
+        // A longer line said again between the lines kept either side of it is a retake
+        // however much was said between the two (an aside of nine words left the first take
+        // "outside the script", where it stays).
+        let inside = |t: &Take| t.from >= from && t.to < to;
+        let near = |a: &Take, b: &Take| {
+            b.from - a.to - 1 <= RETAKE_GAP || (line.len() > SHORT_REPEAT && inside(a) && inside(b))
+        };
         let mut first = anchor;
         while first > 0 && near(&all[first - 1], &all[first]) {
             first -= 1;
@@ -510,6 +516,30 @@ mod tests {
         assert!(!settings.again[0].complete && settings.again[1].complete);
         assert_eq!(report.lines[2].text, "Then paste your key there.");
         assert!(report.lines[2].keep.is_none());
+    }
+
+    /// 2 Jan dogfood: a long aside between two takes of a line left the first take "outside
+    /// the script", which the agent keeps, so the line played twice.
+    #[test]
+    fn a_retake_after_a_long_aside_is_still_cut() {
+        let said = heard(
+            "Today we build an agent that books meetings. First you open the settings page. \
+             Sorry, my cat just jumped on the desk again, one second. \
+             First you open the settings page. Then paste your key there.",
+        );
+        let report = compare(SCRIPT, &said);
+        let settings = &report.lines[1];
+        assert_eq!(settings.again.len(), 1);
+        assert_eq!(
+            words(&said, settings.again[0]),
+            "First you open the settings page."
+        );
+        assert!(settings.keep.unwrap().from > settings.again[0].to);
+        assert_eq!(report.off_script.len(), 1);
+        assert_eq!(
+            words(&said, report.off_script[0]),
+            "Sorry, my cat just jumped on the desk again, one second."
+        );
     }
 
     #[test]

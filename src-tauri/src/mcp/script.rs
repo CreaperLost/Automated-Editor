@@ -33,7 +33,7 @@ fn run(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
         Ok((
             script::load(r.root())?,
-            crate::check::heard_words(r.root(), r.document()),
+            crate::check::script_words(r.root(), r.document()),
         ))
     })?;
     let Some(script) = script else {
