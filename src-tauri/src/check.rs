@@ -1897,15 +1897,22 @@ fn graphic_words(dir: &Path) -> (usize, String) {
 }
 
 /// `texts` without one that repeats part of another: a quote's marked words are read once,
-/// as part of the quote (dogfood, 2 Jan: a quote card counted its highlight twice).
+/// as part of the quote (dogfood, 2 Jan: a quote card counted its highlight twice). Only whole
+/// words repeat: "art" is not read inside "start".
 fn shown_once(texts: Vec<String>) -> Vec<String> {
-    let plain = |t: &str| {
-        t.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
+    let words = |t: &str| -> Vec<String> {
+        t.split(|c: char| c.is_whitespace() || c == '|')
+            .map(|w| {
+                w.trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase()
+            })
+            .filter(|w| !w.is_empty())
+            .collect()
     };
-    let all: Vec<String> = texts.iter().map(|t| plain(t)).collect();
+    let all: Vec<Vec<String>> = texts.iter().map(|t| words(t)).collect();
+    let inside = |me: &[String], other: &[String]| {
+        other.len() > me.len() && other.windows(me.len()).any(|w| w == me)
+    };
     texts
         .into_iter()
         .enumerate()
@@ -1915,7 +1922,7 @@ fn shown_once(texts: Vec<String>) -> Vec<String> {
                 && !all
                     .iter()
                     .enumerate()
-                    .any(|(j, other)| j != *i && other.len() > me.len() && other.contains(me.as_str()))
+                    .any(|(j, other)| j != *i && inside(me, other))
                 // Two equal texts: the first is read.
                 && !all[..*i].contains(me)
         })
@@ -3382,6 +3389,26 @@ mod tests {
         assert_eq!(hint.start_us, Some(1_000_000));
         doc.captions.enabled = false;
         assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::CaptionsTooFast));
+    }
+
+    /// Review of #323: a text is read once only when its whole words repeat in another.
+    #[test]
+    fn a_text_inside_another_word_is_still_read() {
+        let texts = |list: &[&str]| list.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            shown_once(texts(&["Art", "Where to start", "Heart of it"])),
+            texts(&["Art", "Where to start", "Heart of it"])
+        );
+        assert_eq!(
+            shown_once(texts(&["an hour of human time.", "Human time", "Time"])),
+            texts(&["an hour of human time."])
+        );
+        // List lines are words apart at their `|`.
+        assert_eq!(
+            shown_once(texts(&["Needs a person|No data", "No data"])),
+            texts(&["Needs a person|No data"])
+        );
+        assert_eq!(shown_once(texts(&["", "  ", "Yes"])), texts(&["Yes"]));
     }
 
     /// Dogfood, 2 Jan (the saved faceless short): a quote's marked words were counted a second
