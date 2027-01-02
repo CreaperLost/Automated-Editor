@@ -263,6 +263,27 @@ pub(crate) struct Facts {
     pub game_levels: Vec<(u64, u64, f32, f32)>,
     /// Effects (shake, snap zoom, bleep...) and pop words, by where they start (HYP).
     pub hits: Vec<(u64, String)>,
+    /// Graphics with a `cue` (a count rolls, a stamp lands, words are marked): (start, end,
+    /// the cue) on the edited timeline.
+    pub cues: Vec<(u64, u64, u64)>,
+}
+
+/// How long after its `cue` a graphic has landed: a count-up rolls at least 1.4 s, then its
+/// detail fades in.
+const LANDS_AFTER_CUE_US: u64 = 2_000_000;
+
+/// A graphic's `cue` in its own time, as set or as its template's default.
+fn graphic_cue_us(dir: &std::path::Path) -> Option<u64> {
+    let html = std::fs::read_to_string(dir.join(crate::graphics::ENTRY)).ok()?;
+    let set = crate::graphics::read_source(dir)
+        .map(|s| s.variables)
+        .unwrap_or_default();
+    let declared = crate::graphics::parse_declarations(&html).ok()?;
+    let cue = declared
+        .iter()
+        .find(|d| d.id == "cue" && d.kind == "number")?;
+    let seconds = set.get("cue").unwrap_or(&cue.default).as_f64()?;
+    Some((seconds.max(0.0) * 1e6) as u64)
 }
 
 /// One input from the recorder's telemetry.
@@ -383,6 +404,12 @@ impl Facts {
                     facts
                         .graphics
                         .push((clip.start_us, clip.end_us(), asset.name.clone()));
+                    let speed = if clip.speed > 0.0 { clip.speed } else { 1.0 };
+                    if let Some(cue) = graphic_cue_us(&crate::graphics::folder(root, &asset.id)) {
+                        let at =
+                            clip.start_us + (cue.saturating_sub(clip.in_us) as f64 / speed) as u64;
+                        facts.cues.push((clip.start_us, clip.end_us(), at));
+                    }
                     // A short's graphic shows by its slot: its own layout section is the
                     // base split, which the frame alone reads as the camera.
                     if let Some(layout) = &document.short_layout {
@@ -571,16 +598,31 @@ impl Facts {
     }
 
     /// The moment a tile's frame shows: the middle of its graphic if it has one, else its
-    /// middle.
+    /// middle. A graphic with a `cue` shows once it has landed, or as late as the tile allows
+    /// (dogfood, 2 Jan: count-ups showed "00%" before their number rolled).
     fn moment(&self, a: u64, b: u64) -> u64 {
         let graphic = self
             .graphics
             .iter()
-            .map(|(c, d, _)| (a.max(*c), b.min(*d)))
-            .filter(|(c, d)| c < d)
-            .max_by_key(|(c, d)| d - c);
-        let (c, d) = graphic.unwrap_or((a, b));
-        c + (d - c) / 2
+            .map(|(c, d, _)| (*c, *d, a.max(*c), b.min(*d)))
+            .filter(|(_, _, c, d)| c < d)
+            .max_by_key(|(_, _, c, d)| d - c);
+        let Some((start, end, c, d)) = graphic else {
+            return a + (b - a) / 2;
+        };
+        let middle = c + (d - c) / 2;
+        let landed = self
+            .cues
+            .iter()
+            .find(|(s, e, _)| *s == start && *e == end)
+            .map(|(_, _, cue)| cue + LANDS_AFTER_CUE_US);
+        match landed {
+            // Just before the tile's end, so the frame is still this graphic's.
+            Some(landed) if landed > middle => {
+                landed.min(d - ((d - c) / 10).min(100_000)).max(middle)
+            }
+            _ => middle,
+        }
     }
 
     fn tile(&self, n: usize, (a, b): (u64, u64), at: u64, scene: Option<&Scene>) -> Tile {
@@ -1582,6 +1624,26 @@ mod tests {
             facts.tile(3, (30 * S, 34 * S), 32 * S, None).zoom,
             Some(2.0)
         );
+    }
+
+    /// Dogfood, 2 Jan: a count-up's tile showed "00%", its middle coming before the cue.
+    #[test]
+    fn a_graphic_with_a_cue_shows_once_it_has_landed() {
+        let facts = Facts {
+            graphics: vec![
+                (0, 6 * S, "Count".into()),
+                (10 * S, 20 * S, "Stamp".into()),
+                (30 * S, 34 * S, "Plain".into()),
+            ],
+            cues: vec![(0, 6 * S, 5 * S), (10 * S, 20 * S, 11 * S)],
+            ..Default::default()
+        };
+        // Lands at 7 s, past its end: as late as the tile allows, still on the graphic.
+        let count = facts.moment(0, 6 * S);
+        assert!(count > 5 * S + S / 2 && count < 6 * S, "{count}");
+        // Landed at 13 s, before its middle: the middle.
+        assert_eq!(facts.moment(10 * S, 20 * S), 15 * S);
+        assert_eq!(facts.moment(30 * S, 34 * S), 32 * S);
     }
 
     #[test]

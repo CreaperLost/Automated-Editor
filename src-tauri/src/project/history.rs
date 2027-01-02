@@ -118,12 +118,12 @@ const MAX_NOTE_CHARS: usize = 400;
 /// An agent's run ends after this long without one of its steps.
 const RUN_GAP_SECONDS: i64 = 15 * 60;
 
-/// Runs `call` with the steps it makes on this thread marked as `agent`'s, by `tool`.
 /// Whether an agent's tool call runs on this thread ([`as_agent`]).
 pub fn in_agent_call() -> bool {
     AGENT_CALL.with(|c| c.borrow().is_some())
 }
 
+/// Runs `call` with the steps it makes on this thread marked as `agent`'s, by `tool`.
 pub fn as_agent<T>(agent: &str, tool: &str, call: impl FnOnce() -> T) -> T {
     struct Reset(Option<(String, String)>);
     impl Drop for Reset {

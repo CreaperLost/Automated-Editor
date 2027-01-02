@@ -1886,8 +1886,41 @@ fn graphic_words(dir: &Path) -> (usize, String) {
         .map(String::from)
         .collect();
     texts.extend(crate::graphics::gate::fixed_text(&html));
-    let all = texts.join(" ");
-    (all.split_whitespace().count(), all)
+    let all = shown_once(texts).join(" ");
+    // A list's lines are written one text split by `|` (the verdict's evidence, a table's
+    // rows): each line is read on its own.
+    let count = all
+        .split(|c: char| c.is_whitespace() || c == '|')
+        .filter(|w| !w.is_empty())
+        .count();
+    (count, all.replace('|', " / "))
+}
+
+/// `texts` without one that repeats part of another: a quote's marked words are read once,
+/// as part of the quote (dogfood, 2 Jan: a quote card counted its highlight twice).
+fn shown_once(texts: Vec<String>) -> Vec<String> {
+    let plain = |t: &str| {
+        t.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let all: Vec<String> = texts.iter().map(|t| plain(t)).collect();
+    texts
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let me = &all[*i];
+            !me.is_empty()
+                && !all
+                    .iter()
+                    .enumerate()
+                    .any(|(j, other)| j != *i && other.len() > me.len() && other.contains(me.as_str()))
+                // Two equal texts: the first is read.
+                && !all[..*i].contains(me)
+        })
+        .map(|(_, t)| t)
+        .collect()
 }
 
 /// The texts a graphic made from a template shows, when every one is still that template's
@@ -3349,6 +3382,72 @@ mod tests {
         assert_eq!(hint.start_us, Some(1_000_000));
         doc.captions.enabled = false;
         assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::CaptionsTooFast));
+    }
+
+    /// Dogfood, 2 Jan (the saved faceless short): a quote's marked words were counted a second
+    /// time, and a verdict's evidence lines ran together at their `|`.
+    #[test]
+    fn marked_words_count_once_and_list_lines_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let make = |template: &str, pairs: &[(&str, &str)]| {
+            let variables: serde_json::Map<String, serde_json::Value> = pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), serde_json::Value::from(*v)))
+                .collect();
+            let asset = crate::graphics::create(dir.path(), template, None, &variables).unwrap();
+            graphic_words(&crate::graphics::folder(dir.path(), &asset.id))
+        };
+        let quote = [
+            ("label", "Apple's paper"),
+            (
+                "quote",
+                "an hour of data costs at least an hour of human time.",
+            ),
+            ("highlight", "at least an hour of human time"),
+            ("note", "Teleoperation"),
+            ("source", "Source: Apple's paper"),
+        ];
+        let (words, text) = make("quote", &quote);
+        assert_eq!(text.matches("at least an hour").count(), 1, "{text}");
+        assert_eq!(text.matches("Apple's paper").count(), 1, "{text}");
+        // 12 in the quote, 1 note, 3 in the source, and whatever the card itself writes.
+        let (fixed, _) = make(
+            "quote",
+            &[
+                ("label", ""),
+                ("quote", ""),
+                ("highlight", ""),
+                ("note", ""),
+                ("source", ""),
+            ],
+        );
+        assert_eq!(words, 16 + fixed, "{text}");
+        let (words, text) = make(
+            "verdict",
+            &[
+                ("claim", "Learns without people"),
+                (
+                    "evidence",
+                    "Every new task needs a person|No comparison with others",
+                ),
+                ("label", "Still open"),
+                ("source", "Source: the paper"),
+                ("verdict", "Unproven"),
+            ],
+        );
+        assert!(text.contains("a person / No comparison"), "{text}");
+        assert!(!text.contains('|'), "{text}");
+        let (fixed, _) = make(
+            "verdict",
+            &[
+                ("claim", ""),
+                ("evidence", ""),
+                ("label", ""),
+                ("source", ""),
+                ("verdict", ""),
+            ],
+        );
+        assert_eq!(words, 3 + 10 + 2 + 3 + 1 + fixed, "{text}");
     }
 
     #[test]
